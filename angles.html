@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Angles optimaux — Solaire 43.6°N</title>
+<link rel="stylesheet" href="style.css">
+<style>
+.tbl-a { width:100%; border-collapse:collapse; font-size:11px; }
+.tbl-a th {
+  background:var(--surface2); color:var(--muted);
+  font-family:var(--font-mono); font-weight:500; font-size:9px;
+  text-transform:uppercase; letter-spacing:.07em;
+  padding:9px 10px; text-align:center;
+  border:1px solid rgba(255,255,255,.05); white-space:nowrap;
+}
+.tbl-a th.left { text-align:left; }
+.tbl-a td { padding:8px 10px; border:1px solid rgba(255,255,255,.04); }
+.tbl-a td.dt { font-family:var(--font-mono); font-weight:500; font-size:10px; color:var(--text); letter-spacing:.04em; }
+.tbl-a td.num { text-align:center; font-family:var(--font-mono); font-size:11px; }
+.tbl-a tr:hover td { background:rgba(255,255,255,.02); }
+.tbl-a tr.msep td { border-top:1px solid rgba(255,255,255,.1); }
+.decl-p { color:#f59e0b; }
+.decl-n { color:#22d3ee; }
+.dg { color:#34d399; } .do { color:#f59e0b; } .db { color:#f87171; }
+.dl-l { color:#34d399; } .dl-m { color:#f59e0b; } .dl-s { color:#22d3ee; }
+.angle-cell { font-weight:700; border-radius:4px; }
+</style>
+</head>
+<body>
+<nav id="main-nav"></nav>
+<main>
+
+  <div class="page-header">
+    <div class="page-header-left">
+      <span class="page-title-accent">// angles_optimaux.dat</span>
+      <h1>Angles optimaux par demi-mois</h1>
+      <p style="margin-top:8px;">Déclinaison solaire, élévation à midi, angle idéal et durée du jour pour les 24 quinzaines de l'année à 43.6°N.</p>
+    </div>
+  </div>
+
+  <div class="info">
+    <strong>Formules :</strong> Élévation midi = 90° − latitude + déclinaison &nbsp;·&nbsp;
+    Angle panneau optimal = 90° − élévation = latitude − déclinaison &nbsp;·&nbsp;
+    Δ30° et Δ40° = écart par rapport à un panneau fixe.
+  </div>
+
+  <div class="stats-row" id="stats-a"></div>
+
+  <div class="card card-flush">
+    <div class="table-wrap">
+      <table class="tbl-a" id="tbl-a"></table>
+    </div>
+  </div>
+  <div class="note" id="note-a"></div>
+
+  <div class="sep"></div>
+  <h3>Stratégie de réglage — 4 positions / an</h3>
+  <div class="season-grid">
+    <div class="season-card">
+      <div class="s-period">Hiver · nov → jan</div>
+      <div class="s-angle" style="color:#22d3ee">60°</div>
+      <div class="s-desc">Soleil bas, panneau très incliné</div>
+    </div>
+    <div class="season-card">
+      <div class="s-period">Printemps · fév → mar</div>
+      <div class="s-angle" style="color:#f59e0b">50°</div>
+      <div class="s-desc">Transition, soleil en montée</div>
+    </div>
+    <div class="season-card">
+      <div class="s-period">Été · avr → sep</div>
+      <div class="s-angle" style="color:#f7bf2f">35°</div>
+      <div class="s-desc">Soleil haut, panneau quasi plat</div>
+    </div>
+    <div class="season-card">
+      <div class="s-period">Automne · oct</div>
+      <div class="s-angle" style="color:#34d399">48°</div>
+      <div class="s-desc">Retour vers position hivernale</div>
+    </div>
+  </div>
+
+</main>
+<script src="solar.js"></script>
+<script>
+buildNav('angles.html');
+
+function elevNoon(n) { return 90 - LAT + decl(n); }
+function dayLength(n) {
+  const d = decl(n) * Math.PI / 180;
+  const c = -Math.tan(LR) * Math.tan(d);
+  if (c > 1) return 0; if (c < -1) return 24;
+  return 2 * Math.acos(c) * 180 / Math.PI / 15;
+}
+
+const rows = DATES.map(([lbl,m,d]) => {
+  const n = doy(m,d), dc = decl(n), el = elevNoon(n);
+  const ang = Math.max(0, 90 - el), dl = dayLength(n);
+  return { lbl, dc, el, ang, dl, d30: ang-30, d40: ang-40 };
+});
+
+const angs = rows.map(r=>r.ang);
+document.getElementById('stats-a').innerHTML = `
+  <div class="stat-card"><div class="s-label">Angle max (hiver)</div><div class="s-val">${Math.max(...angs).toFixed(1)}°</div><div class="s-sub">Décembre</div></div>
+  <div class="stat-card"><div class="s-label">Angle min (été)</div><div class="s-val">${Math.min(...angs).toFixed(1)}°</div><div class="s-sub">Juin</div></div>
+  <div class="stat-card"><div class="s-label">Amplitude annuelle</div><div class="s-val">${(Math.max(...angs)-Math.min(...angs)).toFixed(1)}°</div><div class="s-sub">Variation totale</div></div>
+  <div class="stat-card"><div class="s-label">Angle moyen annuel</div><div class="s-val">${(angs.reduce((a,b)=>a+b,0)/angs.length).toFixed(1)}°</div><div class="s-sub">Optimum fixe approx.</div></div>
+`;
+
+function dc(d){const a=Math.abs(d);return a<=3?'dg':a<=8?'do':'db';}
+function dlc(h){return h>=14?'dl-l':h>=11?'dl-m':'dl-s';}
+
+let html=`<thead><tr>
+  <th class="left" style="min-width:64px">Date</th>
+  <th>Déclinaison</th><th>Élév. midi</th>
+  <th>Angle optimal</th><th>Δ 30°</th><th>Δ 40°</th><th>Durée jour</th>
+</tr></thead><tbody>`;
+
+rows.forEach((r,i) => {
+  const sep = i>0 && i%2===0 ? ' msep':'';
+  const t = (r.ang-20)/60;
+  const bg = `hsla(${195+t*30},${60+t*20}%,${12+t*14}%,1)`;
+  html+=`<tr class="${sep}">
+    <td class="dt">${r.lbl}</td>
+    <td class="num ${r.dc>=0?'decl-p':'decl-n'}">${r.dc>=0?'+':''}${r.dc.toFixed(1)}°</td>
+    <td class="num" style="color:var(--text)">${r.el.toFixed(1)}°</td>
+    <td class="num angle-cell" style="background:${bg};color:#e8f0ff">${r.ang.toFixed(1)}°</td>
+    <td class="num ${dc(r.d30)}">${r.d30>0?'+':''}${r.d30.toFixed(1)}°</td>
+    <td class="num ${dc(r.d40)}">${r.d40>0?'+':''}${r.d40.toFixed(1)}°</td>
+    <td class="num ${dlc(r.dl)}">${r.dl.toFixed(1)} h</td>
+  </tr>`;
+});
+html+='</tbody>';
+document.getElementById('tbl-a').innerHTML=html;
+document.getElementById('note-a').textContent='Δ = écart angle optimal − fixe. Vert ≤3°, orange ≤8°, rouge >8°. Durée jour : vert ≥14h · orange ≥11h · bleu <11h.';
+</script>
+</body>
+</html>

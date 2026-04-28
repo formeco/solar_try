@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Production W / Wh — Solaire 43.6°N</title>
+<link rel="stylesheet" href="style.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
+</head>
+<body>
+<nav id="main-nav"></nav>
+<main>
+
+  <div class="page-header">
+    <div class="page-header-left">
+      <span class="page-title-accent">// production_estimee.dat</span>
+      <h1>Production W / Wh</h1>
+      <p style="margin-top:8px;">Puissance instantanée et énergie journalière. 45 Wc, 110 Wc et cumul 155 Wc. Quatre scénarios d'orientation.</p>
+    </div>
+  </div>
+
+  <div class="controls">
+    <div class="btn-group">
+      <button class="btn active" id="b-switch" onclick="setScenario('switch')">Est→Ouest 14h</button>
+      <button class="btn"        id="b-est"    onclick="setScenario('est')">Est fixe</button>
+      <button class="btn"        id="b-ouest"  onclick="setScenario('ouest')">Ouest fixe</button>
+      <button class="btn"        id="b-sud"    onclick="setScenario('sud')">Plein Sud</button>
+    </div>
+    <div class="btn-group">
+      <button class="btn active" id="b-tot"  onclick="setPanel('tot')">Cumul 155 Wc</button>
+      <button class="btn"        id="b-p45"  onclick="setPanel('p45')">45 Wc</button>
+      <button class="btn"        id="b-p110" onclick="setPanel('p110')">110 Wc</button>
+    </div>
+    <div class="btn-group">
+      <button class="btn active" id="b-w"  onclick="setMode('w')">Watts</button>
+      <button class="btn"        id="b-wh" onclick="setMode('wh')">Wh/jour</button>
+    </div>
+    <div class="btn-group">
+      <button class="btn active" id="b-loc" onclick="setTz('loc')">Heure locale</button>
+      <button class="btn"        id="b-gmt" onclick="setTz('gmt')">GMT0</button>
+    </div>
+  </div>
+
+  <div class="stats-row" id="stats"></div>
+  <div class="legend" id="lgd"></div>
+
+  <div class="card card-flush" style="margin-bottom:20px;">
+    <div class="table-wrap">
+      <table id="tbl"></table>
+    </div>
+  </div>
+  <div class="note" id="note" style="margin-bottom:32px;"></div>
+
+  <div class="sep"></div>
+  <h2 style="margin-bottom:6px;">Comparaison Wh/jour — tous scénarios</h2>
+  <p style="margin-bottom:20px;font-size:12px;">Cumul 155 Wc · ciel dégagé</p>
+  <div class="card">
+    <div class="chart-wrap" style="height:300px;">
+      <canvas id="chart-cmp" role="img" aria-label="Comparaison production journalière Wh par scénario">Comparaison des scénarios de production.</canvas>
+    </div>
+    <div class="legend" style="margin-top:16px;margin-bottom:0;">
+      <span><span class="lsq" style="background:#22d3ee"></span>Est→Ouest 14h</span>
+      <span><span class="lsq" style="background:#0ea5e9;border:1px dashed #38bdf8"></span>Est fixe</span>
+      <span><span class="lsq" style="background:#f59e0b"></span>Ouest fixe</span>
+      <span><span class="lsq" style="background:#34d399"></span>Plein Sud</span>
+    </div>
+  </div>
+
+</main>
+<script src="solar.js"></script>
+<script>
+buildNav('production.html');
+
+const AZ={est:80,ouest:260,sud:180};
+const SWITCH_H=14;
+const VMAX={tot:PTOT*EFF, p45:P45*EFF, p110:P110*EFF};
+
+function irrPanel(elev,azSun,azPanel){
+  if(elev<=0) return 0;
+  const Gh=IRRAD0*Math.sin(Math.PI/180*elev);
+  const tr=Math.PI/180*TILT, ad=Math.PI/180*(azSun-azPanel);
+  const cosI=Math.sin(Math.PI/180*elev)*Math.cos(tr)+Math.cos(Math.PI/180*elev)*Math.sin(tr)*Math.cos(ad);
+  return Math.max(0,IRRAD0*Math.max(0,cosI)+0.15*Gh);
+}
+
+function computeMat(scenario,pwc){
+  return DATES.map(([lbl,m,d,summer])=>{
+    const n=doy(m,d), off=summer?2:1;
+    return GMT0_H.map(h=>{
+      const hL=h+off, [el,az]=sunPos(n,h);
+      if(el<=0) return 0;
+      let azP;
+      if(scenario==='switch') azP=hL<SWITCH_H?AZ.est:AZ.ouest;
+      else if(scenario==='est') azP=AZ.est;
+      else if(scenario==='ouest') azP=AZ.ouest;
+      else azP=AZ.sud;
+      return pwr(irrPanel(el,az,azP),pwc);
+    });
+  });
+}
+
+const MATS={};
+['switch','est','ouest','sud'].forEach(sc=>{
+  MATS[sc]={tot:computeMat(sc,PTOT),p45:computeMat(sc,P45),p110:computeMat(sc,P110)};
+});
+
+let SCENARIO='switch',MODE='w',TZ='loc',PANEL='tot';
+
+function build(){
+  const data=MATS[SCENARIO][PANEL];
+  const vm=VMAX[PANEL];
+  const whR=data.map(r=>r.reduce((a,b)=>a+b,0));
+  const maxWh=Math.max(...whR), minWh=Math.min(...whR.filter(v=>v>0));
+  const avgWh=whR.reduce((a,b)=>a+b,0)/whR.length;
+  const colAvg=GMT0_H.map((_,j)=>data.reduce((a,r)=>a+r[j],0)/data.length);
+  const bHi=colAvg.indexOf(Math.max(...colAvg));
+  const bDi=whR.indexOf(maxWh);
+  const pLbl={tot:'45+110 Wc',p45:'45 Wc',p110:'110 Wc'}[PANEL];
+  const sLbl={switch:'Est→Ouest 14h',est:'Est fixe',ouest:'Ouest fixe',sud:'Plein Sud'}[SCENARIO];
+
+  document.getElementById('stats').innerHTML=`
+    <div class="stat-card"><div class="s-label">Max journée</div><div class="s-val">${Math.round(maxWh)} Wh</div><div class="s-sub">${DATES[bDi][0]} · ${sLbl}</div></div>
+    <div class="stat-card"><div class="s-label">Min journée hiver</div><div class="s-val">${Math.round(minWh)} Wh</div><div class="s-sub">${pLbl}</div></div>
+    <div class="stat-card"><div class="s-label">Meilleure heure moy.</div><div class="s-val">${Math.round(colAvg[bHi])} W</div><div class="s-sub">${TZ==='loc'?(GMT0_H[bHi]+2)+'h été':(GMT0_H[bHi])+'h GMT0'}</div></div>
+    <div class="stat-card"><div class="s-label">Moy. annuelle/jour</div><div class="s-val">${Math.round(avgWh)} Wh</div><div class="s-sub">${pLbl} · ${sLbl}</div></div>
+  `;
+
+  document.getElementById('lgd').innerHTML=`
+    <span><span class="lsq" style="background:rgba(255,255,255,.03);border:1px solid rgba(255,255,255,.1)"></span>Pas de prod.</span>
+    <span><span class="lsq" style="background:rgba(34,211,238,.12)"></span>Faible</span>
+    <span><span class="lsq" style="background:rgba(34,211,238,.35)"></span>Moyen</span>
+    <span><span class="lsq" style="background:rgba(14,165,233,.75)"></span>Bon</span>
+    <span><span class="lsq" style="background:#22d3ee"></span>Pic (~${Math.round(vm)}W)</span>
+    ${SCENARIO==='switch'?'<span style="color:var(--accent);font-size:10px">· ligne cyan = bascule 14h</span>':''}
+  `;
+
+  let html='<thead><tr><th class="sticky">Date</th>';
+  GMT0_H.forEach(h=>{
+    const isSep=SCENARIO==='switch'&&(h+2)===SWITCH_H;
+    const bs=isSep?'border-left:2px solid rgba(34,211,238,.5);':'';
+    html+=TZ==='gmt'
+      ?`<th style="${bs}">${h}h<br><span style="font-size:8px;opacity:.5">GMT0</span></th>`
+      :`<th style="${bs}">${h+2}h<br><span style="font-size:8px;opacity:.45">${h+1}h▼</span></th>`;
+  });
+  html+=`<th style="border-left:1px solid rgba(255,255,255,.1);">Wh/j</th></tr></thead><tbody>`;
+
+  data.forEach((row,i)=>{
+    const [lbl,,,summer]=DATES[i];
+    const sep=i>0&&i%2===0?'border-top:1px solid rgba(255,255,255,.08);':'';
+    html+=`<tr><td class="date-cell" style="${sep}">${lbl}</td>`;
+    row.forEach((v,j)=>{
+      const h=GMT0_H[j];
+      const isSep=SCENARIO==='switch'&&(h+(summer?2:1))===SWITCH_H;
+      const bs=isSep?'border-left:2px solid rgba(34,211,238,.5);':'';
+      const [bg,tc]=heatColor(v,vm);
+      html+=`<td style="background:${bg};color:${tc};${sep}${bs}">${v<=0?'—':Math.round(v)+(MODE==='w'?'W':'Wh')}</td>`;
+    });
+    const [wb,wt]=heatColor(whR[i],maxWh*.95);
+    html+=`<td style="background:${wb};color:${wt};font-weight:700;border-left:1px solid rgba(255,255,255,.1);${sep}">${Math.round(whR[i])}</td></tr>`;
+  });
+  html+='</tbody>';
+  document.getElementById('tbl').innerHTML=html;
+  document.getElementById('note').textContent=SCENARIO==='switch'
+    ?'Bascule Est (Az. 80°) → Ouest (Az. 260°) à 14h heure locale · Inclinaison 30° · Rendement 75% · Ciel dégagé'
+    :'Ciel dégagé, irradiance standard 1000 W/m² · Inclinaison 30° · Rendement 75%';
+}
+
+function setScenario(s){SCENARIO=s;['switch','est','ouest','sud'].forEach(x=>document.getElementById('b-'+x).className='btn'+(x===s?' active':''));build();}
+function setMode(m){MODE=m;['w','wh'].forEach(x=>document.getElementById('b-'+x).className='btn'+(x===m?' active':''));build();}
+function setTz(t){TZ=t;['loc','gmt'].forEach(x=>document.getElementById('b-'+x).className='btn'+(x===t?' active':''));build();}
+function setPanel(p){PANEL=p;['tot','p45','p110'].forEach(x=>document.getElementById('b-'+x).className='btn'+(x===p?' active':''));build();}
+build();
+
+const labels=DATES.map(d=>d[0]);
+new Chart(document.getElementById('chart-cmp'),{
+  type:'line',
+  data:{labels,datasets:[
+    {label:'Est→Ouest 14h',data:MATS.switch.tot.map(r=>Math.round(r.reduce((a,b)=>a+b,0))),borderColor:'#22d3ee',backgroundColor:'rgba(34,211,238,.08)',borderWidth:2,pointRadius:2.5,tension:.35,fill:false},
+    {label:'Est fixe',data:MATS.est.tot.map(r=>Math.round(r.reduce((a,b)=>a+b,0))),borderColor:'#0ea5e9',backgroundColor:'rgba(14,165,233,.06)',borderWidth:2,borderDash:[5,4],pointRadius:2,tension:.35,fill:false},
+    {label:'Ouest fixe',data:MATS.ouest.tot.map(r=>Math.round(r.reduce((a,b)=>a+b,0))),borderColor:'#f59e0b',backgroundColor:'rgba(245,158,11,.06)',borderWidth:2,pointRadius:2,tension:.35,fill:false},
+    {label:'Plein Sud',data:MATS.sud.tot.map(r=>Math.round(r.reduce((a,b)=>a+b,0))),borderColor:'#34d399',backgroundColor:'rgba(52,211,153,.06)',borderWidth:2,pointRadius:2,tension:.35,fill:false},
+  ]},
+  options:{
+    responsive:true,maintainAspectRatio:false,
+    plugins:{
+      legend:{display:false},
+      tooltip:{backgroundColor:'#101828',borderColor:'rgba(255,255,255,.1)',borderWidth:1,titleColor:'#e8f0ff',bodyColor:'#5a6a8a',padding:10,callbacks:{label:c=>` ${c.dataset.label}: ${c.parsed.y} Wh`}}
+    },
+    scales:{
+      x:{ticks:{color:'#5a6a8a',font:{family:"'JetBrains Mono'",size:9},maxRotation:45,autoSkip:false},grid:{color:'rgba(255,255,255,.04)'}},
+      y:{ticks:{color:'#5a6a8a',font:{size:10},callback:v=>v+' Wh'},grid:{color:'rgba(255,255,255,.04)'},beginAtZero:true}
+    }
+  }
+});
+</script>
+</body>
+</html>

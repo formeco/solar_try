@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Abaque horaire — Solaire 43.6°N</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<nav id="main-nav"></nav>
+<main>
+
+  <div class="page-header">
+    <div class="page-header-left">
+      <span class="page-title-accent">// abaque_horaire.dat</span>
+      <h1>Abaque horaire interactif</h1>
+      <p style="margin-top:8px;">Élévation solaire et angle d'inclinaison optimal heure par heure, pour chaque demi-mois de l'année.</p>
+    </div>
+  </div>
+
+  <div class="controls">
+    <div class="btn-group">
+      <button class="btn active" id="b-angle" onclick="setMode('angle')">Angle panneau optimal</button>
+      <button class="btn"        id="b-elev"  onclick="setMode('elev')">Élévation soleil</button>
+    </div>
+    <div class="btn-group">
+      <button class="btn active" id="b-loc" onclick="setTz('loc')">Heure locale</button>
+      <button class="btn"        id="b-gmt" onclick="setTz('gmt')">GMT0</button>
+    </div>
+  </div>
+
+  <div class="legend" id="lgd"></div>
+  <div class="card card-flush">
+    <div class="table-wrap">
+      <table id="tbl"></table>
+    </div>
+  </div>
+  <div class="note" id="note"></div>
+
+</main>
+<script src="solar.js"></script>
+<script>
+buildNav('abaque.html');
+let MODE='angle', TZ='loc';
+
+function eCol(e){
+  if(e<=0)  return['rgba(255,255,255,.02)','rgba(255,255,255,.15)'];
+  if(e<10)  return['rgba(34,211,238,.08)','rgba(34,211,238,.45)'];
+  if(e<25)  return['rgba(34,211,238,.18)','rgba(34,211,238,.75)'];
+  if(e<40)  return['rgba(34,211,238,.30)','#22d3ee'];
+  if(e<55)  return['rgba(14,165,233,.52)','#e8f8ff'];
+  return          ['rgba(14,165,233,.78)','#ffffff'];
+}
+function aCol(a){
+  if(a===null) return['rgba(255,255,255,.02)','rgba(255,255,255,.15)'];
+  if(a>70) return['rgba(34,211,238,.08)','rgba(34,211,238,.45)'];
+  if(a>55) return['rgba(34,211,238,.18)','rgba(34,211,238,.75)'];
+  if(a>40) return['rgba(34,211,238,.30)','#22d3ee'];
+  if(a>25) return['rgba(14,165,233,.52)','#e8f8ff'];
+  return        ['rgba(14,165,233,.78)','#ffffff'];
+}
+
+function build(){
+  document.getElementById('lgd').innerHTML = MODE==='elev' ? `
+    <span><span class="lsq" style="background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.1)"></span>Sous horizon</span>
+    <span><span class="lsq" style="background:rgba(34,211,238,.08)"></span>&lt;10°</span>
+    <span><span class="lsq" style="background:rgba(34,211,238,.18)"></span>10–25°</span>
+    <span><span class="lsq" style="background:rgba(34,211,238,.30)"></span>25–40°</span>
+    <span><span class="lsq" style="background:rgba(14,165,233,.52)"></span>40–55°</span>
+    <span><span class="lsq" style="background:rgba(14,165,233,.78)"></span>&gt;55°</span>` : `
+    <span><span class="lsq" style="background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.1)"></span>Sous horizon</span>
+    <span><span class="lsq" style="background:rgba(14,165,233,.78)"></span>Panneau plat &lt;25°</span>
+    <span><span class="lsq" style="background:rgba(34,211,238,.30)"></span>25–40°</span>
+    <span><span class="lsq" style="background:rgba(34,211,238,.18)"></span>40–55°</span>
+    <span><span class="lsq" style="background:rgba(34,211,238,.08)"></span>Très incliné &gt;55°</span>`;
+
+  let html='<thead><tr><th class="sticky">Date</th>';
+  GMT0_H.forEach(h => {
+    html += TZ==='gmt'
+      ? `<th>${h}h<br><span style="font-size:8px;opacity:.5">GMT0</span></th>`
+      : `<th>${h+2}h<br><span style="font-size:8px;opacity:.45">${h+1}h▼</span></th>`;
+  });
+  html+='</tr></thead><tbody>';
+
+  DATES.forEach(([lbl,m,d],i) => {
+    const n=doy(m,d), sep=i>0&&i%2===0?'border-top:1px solid rgba(255,255,255,.08);':'';
+    html+=`<tr><td class="date-cell" style="${sep}">${lbl}</td>`;
+    GMT0_H.forEach(h => {
+      const [el]=sunPos(n,h);
+      let bg,tc,val;
+      if(MODE==='elev'){
+        [bg,tc]=eCol(el); val=el<=0?'—':el.toFixed(0)+'°';
+      } else {
+        const a=el<=0?null:Math.max(0,90-el);
+        [bg,tc]=aCol(a); val=a===null?'—':a.toFixed(0)+'°';
+      }
+      html+=`<td style="background:${bg};color:${tc};${sep}">${val}</td>`;
+    });
+    html+='</tr>';
+  });
+  html+='</tbody>';
+  document.getElementById('tbl').innerHTML=html;
+  document.getElementById('note').textContent=TZ==='gmt'
+    ?'Heures GMT0 · +1h hiver / +2h été pour heure locale française · Cellules sombres = soleil sous l\'horizon.'
+    :'Heures locales françaises · ▼ = hiver (GMT+1) · sans symbole = été (GMT+2) · Cellules sombres = soleil sous l\'horizon.';
+}
+
+function setMode(m){MODE=m;document.getElementById('b-angle').className='btn'+(m==='angle'?' active':'');document.getElementById('b-elev').className='btn'+(m==='elev'?' active':'');build();}
+function setTz(t){TZ=t;document.getElementById('b-loc').className='btn'+(t==='loc'?' active':'');document.getElementById('b-gmt').className='btn'+(t==='gmt'?' active':'');build();}
+build();
+</script>
+</body>
+</html>
